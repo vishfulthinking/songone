@@ -582,6 +582,9 @@ final class LyricsService {
         String mergedCandidateHint = queryTitle + " " + queryArtist + " " + (queryContext == null ? "" : queryContext);
         int queryScripts = detectQueryScripts(mergedCandidateHint, queryAlbum, queryContext);
         int titleWordCount = meaningfulWords(normTitle);
+        // With no known length, a same-album entry for an extended mix or a whole album side could win
+        // and then make the downloader reject every normal copy. Trust the length most entries agree on.
+        int typicalSec = durationSec > 0 ? 0 : typicalDurationSec(candidates, normTitle, normArtist);
         final List<Candidate> passed = new ArrayList<>();
         final List<Integer> scores = new ArrayList<>();
         for (Candidate c : candidates) {
@@ -679,6 +682,10 @@ final class LyricsService {
                 else if (diff <= 10) score += 6;
                 else if (diff > 25) score -= 18;
             }
+            if (typicalSec > 0 && c.durationSec > 0
+                && Math.abs(c.durationSec - typicalSec) > Math.max(12, typicalSec / 10)) {
+                score -= 30;
+            }
             if (!c.syncedLyrics.isEmpty() && c.durationSec > 0) {
                 List<Line> parsedSynced = parseLrc(c.syncedLyrics);
                 if (parsedSynced.isEmpty()) {
@@ -711,6 +718,24 @@ final class LyricsService {
         List<Candidate> ranked = new ArrayList<>(passed.size());
         for (Integer idx : order) ranked.add(passed.get(idx.intValue()));
         return ranked;
+    }
+
+    /** Median length of the entries naming exactly this song, or 0 when fewer than three give one. */
+    private static int typicalDurationSec(List<Candidate> candidates, String normTitle, String normArtist) {
+        List<Integer> lengths = new ArrayList<>();
+        String mergedArtist = mergeInitials(normArtist);
+        for (Candidate c : candidates) {
+            if (c.durationSec <= 0 || normTitle.isEmpty()
+                || !normalize(cleanTitle(c.title)).equals(normTitle)) continue;
+            String cArtist = normalize(c.artist);
+            if (!normArtist.isEmpty() && !cArtist.equals(normArtist)
+                && !hasSignificantArtistMatch(normArtist, cArtist)
+                && !hasSignificantArtistMatch(mergedArtist, mergeInitials(cArtist))) continue;
+            lengths.add(Integer.valueOf(c.durationSec));
+        }
+        if (lengths.size() < 3) return 0;
+        Collections.sort(lengths);
+        return lengths.get(lengths.size() / 2).intValue();
     }
 
     static boolean hadOnlyScriptMismatch(

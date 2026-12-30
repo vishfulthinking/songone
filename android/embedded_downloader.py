@@ -27,7 +27,10 @@ ALTERNATE_ALWAYS = re.compile(
 MAX_FETCH_BUDGET_S = 36.0
 FAST_FETCH_BUDGET_S = 20.0
 RECOVERY_FETCH_BUDGET_S = 12.0
-VERIFY_GRACE_S = 8.0
+VERIFY_GRACE_S = 15.0
+RECOVERY_VERIFY_GRACE_S = 8.0
+# Recognition can name a longer mix of the song, so its length alone never rules out a full recording.
+FULL_RECORDING_S = 120
 SHORT_DURATION_S = 140
 SHORT_FETCH_BUDGET_S = 15.0
 STREAM_FILE_FALLBACK_HEAD_START_S = 2.0
@@ -532,7 +535,7 @@ def ranked_videos(
         if (
             expected_duration_s >= 120
             and isinstance(duration, (int, float))
-            and 0 < duration < expected_duration_s * 0.55
+            and 0 < duration < min(expected_duration_s * 0.55, FULL_RECORDING_S)
         ):
             continue
         name = f" {normalized(entry.get('title') or '')} "
@@ -930,7 +933,7 @@ def fetch(
     )
     if quick_recovery and not high_quality:
         budget_s = min(budget_s, RECOVERY_FETCH_BUDGET_S)
-    verify_grace_s = min(VERIFY_GRACE_S, 3.0) if quick_recovery else VERIFY_GRACE_S
+    verify_grace_s = RECOVERY_VERIFY_GRACE_S if quick_recovery else VERIFY_GRACE_S
     deadline_ref = [start_time + budget_s]
     verifying_count = [0]
     stream_attempts = [0]
@@ -1090,7 +1093,7 @@ def fetch(
         if (
             expected_duration_s >= 120
             and isinstance(dur, (int, float))
-            and 0 < dur < expected_duration_s * 0.55
+            and 0 < dur < min(expected_duration_s * 0.55, FULL_RECORDING_S)
         ):
             record_error("Skipping truncated or partial clip.")
             return "Skipping truncated or partial clip."
