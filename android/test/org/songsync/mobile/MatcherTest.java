@@ -44,7 +44,27 @@ public final class MatcherTest {
         testConcertTempoToleranceFallback();
         testLongTrackSegmentedCoarseFft();
         testLowVolumeRumbleAndDisambiguation();
+        testOnsetsFindSpeedShiftedClipDespiteWrongHint();
         System.out.println("Android matching passed for noisy excerpts, drift, repeats, edited clips, filtering, low-volume SNR, v15 versions, and ambiguous audio.");
+    }
+
+    private static void testOnsetsFindSpeedShiftedClipDespiteWrongHint() {
+        int rate = Matcher.RATE;
+        Matcher matcher = new Matcher(musicalTrack(77, 60, rate));
+        float[] track = musicalTrack(77, 60, rate);
+        int offset = 31 * rate;
+        float[] clip = new float[8 * rate];
+        for (int i = 0; i < clip.length; i++) {
+            double at = offset + i * 1.004;
+            int whole = (int) at;
+            clip[i] = (float) (track[whole] + (at - whole) * (track[whole + 1] - track[whole]));
+        }
+        checkNear(matcher.onsetsNear(clip, offset + rate / 2, 5 * rate), offset, rate / 10);
+        checkNear(matcher.locateByOnsets(clip, offset - 9 * rate, 6 * rate), offset, rate / 10);
+        checkNear(matcher.locateByOnsets(clip, -1, 0), offset, rate / 10);
+        if (new Matcher(musicalTrack(78, 60, rate)).locateByOnsets(clip, offset, 6 * rate) != null) {
+            throw new AssertionError("A different song was accepted by its onsets.");
+        }
     }
 
     private static void testLowVolumeRumbleAndDisambiguation() {

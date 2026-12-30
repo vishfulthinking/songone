@@ -3955,7 +3955,8 @@ public final class MainActivity extends Activity {
                                 && active.syncTracker.lastIdConfidence >= 0.95
                                 && captured != null && captured.length >= 4 * Matcher.RATE && micDbfs >= -54.0
                                 && Matcher.evaluateSignal(captured, Matcher.RATE).usable;
-                            if (!verdict.compatible && (noMatchWithUsableAudio
+                            // After two copies the recognized position is a better answer than an error.
+                            if (!verdict.compatible && ((noMatchWithUsableAudio && verifierRejections[0] < 2)
                                 || (provableMismatch && verifierRejections[0] < 3))) {
                                 verifierRejections[0]++;
                                 if (verifyAgainstHint) rememberRejectedAudio(dlTrack.key, link);
@@ -4018,7 +4019,7 @@ public final class MainActivity extends Activity {
                     final boolean[] acceptingStream = {true};
                     EmbeddedDownloader.StreamVerifier streamVerifier = !streamFirst ? null : (link, source) -> {
                         PreparedStream candidate = prepareStream(active, lookupMic, source, link,
-                            verOffsetHint, verClipStartNs);
+                            verOffsetHint, verClipStartNs, resolvedExpectedDur);
                         if (candidate == null) return false;
                         synchronized (streamResult) {
                             if (!acceptingStream[0]) {
@@ -4184,7 +4185,8 @@ public final class MainActivity extends Activity {
     }
 
     private PreparedStream prepareStream(
-        Session lookup, PreCapture mic, HttpRangeAudioSource source, String video, double offsetSec, long hintStartNs
+        Session lookup, PreCapture mic, HttpRangeAudioSource source, String video, double offsetSec, long hintStartNs,
+        int expectedDurationSec
     ) {
         long now = System.nanoTime();
         if (mic == null || !mic.active || session != lookup) {
@@ -4227,6 +4229,12 @@ public final class MainActivity extends Activity {
             }
             Matcher matcher = new Matcher(audio.matching);
             Matcher.Hit hit = AudioInput.findStreamingLock(audio, matcher, query, hintedMs / 1000.0);
+            if (hit == null && expectedDurationSec > 0
+                && Math.abs(audio.durationMs() - expectedDurationSec * 1000L) <= 4_000L) {
+                // Same length as the song, so there is no added intro and the recognized position holds in this copy.
+                Matcher.Hit byOnsets = matcher.onsetsNear(query, (int) Math.round(hintedMs * Matcher.RATE / 1000.0), 5 * Matcher.RATE);
+                if (byOnsets != null && byOnsets.start >= audio.firstFrame * (double) Matcher.RATE / audio.sampleRate) hit = byOnsets;
+            }
             if (hit == null) {
                 throw new IOException(String.format(Locale.ROOT,
                     "No alignment in the initial buffer (hint_ms=%.0f buffer_end_ms=%d mic_dbfs=%.1f).",
@@ -5656,6 +5664,7 @@ public final class MainActivity extends Activity {
     private void matchLoop(Session active, Matcher matcher, Window window, int querySamples) {
         long lastCheck = 0;
         long lastIdentityCheckAtMs = 0L;
+        long lastWholeCheckNs = 0L;
         boolean wasPaused = false;
         AudioInput.Decoded decoded = active.decoded;
         int durationMs = decoded != null ? decoded.durationMs() : 0;
@@ -5663,7 +5672,7 @@ public final class MainActivity extends Activity {
             if (active.stream != null) {
                 AudioInput.Decoded latest = active.stream.audio;
                 Observation playing = active.sync;
-                if (latest != null && latest != decoded && (playing == null
+                if (latest != null && latest != decoded && (playing == null || active.stream.done
                     || decoded.bufferedEndMs() - playing.millisecondsAt(System.nanoTime()) < 7000.0)) {
                     matcher = new Matcher(latest.matching);
                     active.decoded = decoded = latest;
@@ -5809,7 +5818,15 @@ public final class MainActivity extends Activity {
             if (!quiet) {
                 if (last == null) {
                     final AudioInput.Decoded decodedRef = active.decoded;
-                    if (Double.isFinite(active.shazamOffsetSec)
+                    int recognizedSample = -1;
+                    if (Double.isFinite(active.shazamOffsetSec) && active.shazamClipStartNs > 0L) {
+                        recognizedSample = (int) Math.round((active.shazamOffsetSec
+                            - (active.hasPreVerifiedIntroShift ? active.preVerifiedIntroShiftMs / 1000.0 : 0.0)
+                            + (queryAt - active.shazamClipStartNs) / 1_000_000_000.0) * Matcher.RATE);
+                    }
+                    hit = active.stream != null ? null : matcher.locateByOnsets(snap.query, recognizedSample, 6 * Matcher.RATE);
+                    if (hit != null) at = queryAt;
+                    if (hit == null && Double.isFinite(active.shazamOffsetSec)
                         && active.shazamOffsetSec >= -15.0
                         && active.shazamClipStartNs > 0L
                         && decodedRef != null
@@ -6033,6 +6050,13 @@ public final class MainActivity extends Activity {
                             active.initialMisses++;
                         }
                     }
+                    if (hit == null && active.downloadedAudio && active.initialMisses >= 3
+                        && end - active.startedAtNs >= 5_000_000_000L && recognizedSample >= 0
+                        && decodedRef != null && recognizedSample < decodedRef.matching.length - 20 * Matcher.RATE) {
+                        // The song is right but this copy cannot be matched: play where recognition puts it and keep checking.
+                        at = queryAt;
+                        hit = new Matcher.Hit(recognizedSample, 0.30, "recognized");
+                    }
                 } else {
                     // Check background zero-network seek detection hint first if fresh.
                     int localSeekSample = active.localSeekHintSample;
@@ -6080,6 +6104,18 @@ public final class MainActivity extends Activity {
                         int expectedQuery = (int) Math.round(last.millisecondsAt(queryAt) * Matcher.RATE / 1000.0);
                         Matcher.Hit wideHit = matcher.trackWide(
                             queryInput, expectedQuery, (5 * Matcher.RATE) / 2);
+                        if (wideHit == null) {
+                            // A repeated bar can hold a wrong lock, so regularly compare it with the whole recording.
+                            boolean wholeSong = active.stream == null
+                                || (active.stream.done && active.stream.error == null && decoded == active.stream.audio);
+                            boolean jumpPending = pending != null && Math.abs(pending.shiftFrom(last)) > 500.0;
+                            if (wholeSong && (jumpPending || end - lastWholeCheckNs >= 3_000_000_000L)) {
+                                lastWholeCheckNs = end;
+                                wideHit = matcher.locateByOnsets(queryInput, expectedQuery, Matcher.RATE / 2);
+                            } else {
+                                wideHit = matcher.onsetsNear(queryInput, expectedQuery, 2 * Matcher.RATE);
+                            }
+                        }
                         if (wideHit != null) {
                             at = queryAt;
                             hit = wideHit;
@@ -6152,7 +6188,8 @@ public final class MainActivity extends Activity {
             if (active.paused) continue;
 
             long matchFinishedNs = System.nanoTime();
-            if (last == null && hit != null && (active.downloadedAudio || active.stream != null)
+            if (last == null && hit != null && !"recognized".equals(hit.method)
+                && (active.downloadedAudio || active.stream != null)
                 && matchFinishedNs - end > PlaybackTiming.MAX_MATCH_AGE_NS) {
                 // Confirm a slow initial search against current audio before starting the player.
                 Snapshot fresh = window.snapshot(TRACKING_SAMPLES, TRACKING_SAMPLES);
@@ -6164,6 +6201,7 @@ public final class MainActivity extends Activity {
                     int expectedSample = staleHit.start + (int) Math.round((freshAt - at)
                         * Matcher.RATE / 1_000_000_000.0);
                     Matcher.Hit refreshed = matcher.trackNear(fresh.query, expectedSample, Matcher.RATE / 3, 0.23);
+                    if (refreshed == null) refreshed = matcher.onsetsNear(fresh.query, expectedSample, Matcher.RATE / 3);
                     if (refreshed != null) {
                         hit = refreshed;
                         snap = fresh;

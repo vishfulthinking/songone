@@ -1414,6 +1414,58 @@ final class Matcher {
         return new Hit(first.start, Math.min(first.score, second.score), method + "_sections");
     }
 
+    private volatile EnvelopeMatcher onsets;
+
+    private EnvelopeMatcher onsets() {
+        EnvelopeMatcher ready = onsets;
+        if (ready != null) return ready;
+        synchronized (this) {
+            if (onsets == null) onsets = new EnvelopeMatcher(reference);
+            return onsets;
+        }
+    }
+
+    /**
+     * Position within expected +/- radius by note onsets, for rooms and uploads the waveform cannot match.
+     * Only for a range known to hold the true position: a repeated bar passes when it does not.
+     */
+    Hit onsetsNear(float[] query, int expected, int radius) {
+        if (query == null || query.length < 3 * RATE) return null;
+        boolean brief = query.length < 6 * RATE;
+        return acceptOnsets(query, onsets().find(query, expected, radius), brief ? 0.14 : 0.12, 1.03);
+    }
+
+    /** Position by note onsets, keeping one within expected +/- radius only if nowhere else in the recording fits better. */
+    Hit locateByOnsets(float[] query, int expected, int radius) {
+        if (query == null || query.length < 4 * RATE) return null;
+        EnvelopeMatcher.Match best = onsets().find(query, 0, -1);
+        if (best == null) return null;
+        if (expected >= 0) {
+            Hit near = onsetsNear(query, expected, radius);
+            EnvelopeMatcher.Match there = near == null ? null : onsets().find(query, near.start, RATE / 10);
+            if (there != null && there.score >= 0.9 * best.score) return near;
+        }
+        return acceptOnsets(query, best, query.length < 6 * RATE ? 0.17 : 0.14, 1.10);
+    }
+
+    private Hit acceptOnsets(float[] query, EnvelopeMatcher.Match match, double minScore, double minLead) {
+        if (match == null || match.score < minScore || match.lead < minLead) return null;
+        if (query.length >= 6 * RATE) {
+            // Both halves must sit at the same place, or a cut or an inserted section could pass.
+            int half = query.length / 2;
+            for (int part = 0; part < 2; part++) {
+                EnvelopeMatcher.Match check = onsets().find(
+                    Arrays.copyOfRange(query, part * half, (part + 1) * half), match.start + part * half, RATE / 2);
+                if (check == null || check.score < minScore * 0.6
+                    || Math.abs(check.start - part * half - match.start) > RATE / 10) return null;
+            }
+        }
+        Hit exact = trackNear(query, match.start, RATE / 25, 0.30);
+        double score = Math.min(0.60, 0.34 + 0.5 * match.score);
+        return exact == null ? new Hit(match.start, score, "onsets")
+            : new Hit(exact.start, Math.max(score, exact.score), "onsets");
+    }
+
     /** Multi-section + tempo-mismatch verification of a candidate recording against captured mic audio. */
     VersionVerdict verifyCandidateAudio(float[] mic6k, double shazamOffsetSec, String versionKind) {
         if (mic6k == null || mic6k.length < 3 * RATE || reference.length < mic6k.length) {
@@ -1441,6 +1493,10 @@ final class Matcher {
                             near.start, Math.min(first.score, second.score), 0.0, false);
                     }
                 }
+                Hit byOnsets = locateByOnsets(mic6k, hintSample, 6 * RATE);
+                if (byOnsets != null) {
+                    return new VersionVerdict(true, "VERIFIED", "onsets_aligned", byOnsets.start, byOnsets.score, 0.0, false);
+                }
                 Hit nearA = trackRange(partA, hintSample - 12 * RATE, hintSample + 40 * RATE, "ver_a", 0.20, 1.15);
                 Hit nearB = trackRange(partB, hintSample + half - 12 * RATE, hintSample + half + 40 * RATE, "ver_b", 0.20, 1.15);
                 int maxHintDiff = (140 * RATE) / 1000;
@@ -1461,6 +1517,10 @@ final class Matcher {
                     }
                 }
             } else {
+                Hit byOnsets = locateByOnsets(mic6k, -1, 0);
+                if (byOnsets != null) {
+                    return new VersionVerdict(true, "VERIFIED", "onsets_aligned", byOnsets.start, byOnsets.score, 0.0, false);
+                }
                 candsA = locateCandidates(partA, 6, allowCoarseFallback);
                 candsB = locateCandidates(partB, 6, allowCoarseFallback);
             }
