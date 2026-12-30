@@ -6,7 +6,7 @@ adb shell pm grant $P android.permission.RECORD_AUDIO; adb shell pm grant $P and
 for f in room.raw song.m4a song.seconds; do adb push $f /data/local/tmp/$f; adb shell chmod 644 /data/local/tmp/$f; done
 adb shell run-as $P mkdir -p files; adb shell run-as $P cp /data/local/tmp/room.raw /data/local/tmp/song.m4a /data/local/tmp/song.seconds files/
 adb logcat -c
-echo "R CASE room=$ROOM cores=$CORES intro=${INTRO}s"
+echo "R CASE room=$ROOM cores=$CORES intro=${INTRO}s start=${START}s in_sync_means_ahead_ms=$(( (INTRO + START - 40) * 1000 ))"
 adb shell am instrument -w $P.check/org.songsync.mobile.RehearsalCheck
 adb logcat -d -s REHEARSAL:I | grep -v 'LOG ' | sed 's/^.*REHEARSAL: /R /'
 adb shell run-as $P cat files/sync-log.jsonl > sync.jsonl

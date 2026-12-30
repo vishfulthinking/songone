@@ -35,16 +35,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {room: room, cores: 2, intro: 0}
-          - {room: hard, cores: 2, intro: 0}
-          - {room: room, cores: 1, intro: 0}
-          - {room: room, cores: 2, intro: 8}
-          - {room: hard, cores: 2, intro: 8}
-          - {room: room, cores: 1, intro: 25}
+          - {room: room, cores: 2, intro: 0, start: 40}
+          - {room: hard, cores: 2, intro: 0, start: 40}
+          - {room: room, cores: 2, intro: 0, start: 70}
+          - {room: hard, cores: 2, intro: 0, start: 100}
+          - {room: room, cores: 1, intro: 8, start: 70}
+          - {room: room, cores: 1, intro: 0, start: 100}
     env:
       ROOM: ${{ matrix.room }}
       CORES: ${{ matrix.cores }}
       INTRO: ${{ matrix.intro }}
+      START: ${{ matrix.start }}
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}

@@ -3607,7 +3607,11 @@ public final class MainActivity extends Activity {
                                 : tentative.sameSong(rec.track));
                         boolean unofficialMix = OnlineService.isLikelyUnofficialMix(
                             rec.track.title, rec.track.artist, rec.track.album, rec.track.released);
-                        if (rec.confident || (agreesWithPrevious && (!unofficialMix || stageSec >= 8))) {
+                        // A few seconds can match another song outright, so a first answer needs a second to back it.
+                        boolean backedUp = fast || agreesWithPrevious || stageSec >= 12
+                            || (tentative == null ? stageSec >= 6 : tentative.sameSong(rec.track));
+                        if ((rec.confident && backedUp)
+                            || (agreesWithPrevious && (!unofficialMix || stageSec >= 8))) {
                             confirmed = rec.track;
                             confirmedOffsetSec = rec.offsetSeconds;
                             confirmedClipStartNs = usedClipStartNs;

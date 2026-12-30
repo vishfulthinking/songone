@@ -2,7 +2,7 @@
 import os, subprocess
 import numpy as np
 R = 48000
-raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-ss', '40', '-t', '130', '-i', 'song.wav', '-f', 's16le', '-ac', '1', '-ar', str(R), '-'], capture_output=True, check=True).stdout
+raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-ss', os.environ['START'], '-t', '130', '-i', 'song.wav', '-f', 's16le', '-ac', '1', '-ar', str(R), '-'], capture_output=True, check=True).stdout
 x = np.frombuffer(raw, dtype=np.int16).astype(np.float64)
 level, snr = {'clean': (0, 0), 'room': (900, 10), 'hard': (250, 3)}[os.environ['ROOM']]
 if level:
