@@ -208,11 +208,15 @@ public final class PlaybackTimingTest {
             "An advancing weak lock can start online playback");
         check(!PlaybackTiming.shouldAutoScanAfterSyncLoss(9_000, 8_000, 0, true, false, true, false),
             "Built-in speaker recovery must outlast the fast fallback threshold");
-        check(PlaybackTiming.shouldAutoScanAfterSyncLoss(9_000, 8_000, 0, true, false, false, false),
-            "Other output routes keep fast fallback");
+        check(!PlaybackTiming.shouldAutoScanAfterSyncLoss(9_000, 8_000, 0, true, false, false, false),
+            "Headphone playback must survive a short unmatched passage in fast mode");
+        check(!PlaybackTiming.shouldAutoScanAfterSyncLoss(44_000, 43_000, 0, true, true, false, false),
+            "Playback continues until the give-up limit");
+        check(PlaybackTiming.shouldAutoScanAfterSyncLoss(46_000, 45_000, 0, true, false, false, false),
+            "Headphone playback still falls back after sustained loss");
         check(!PlaybackTiming.shouldAutoScanAfterSyncLoss(30_000, 28_000, 0, true, false, true, true),
             "Recent external recognition of the same song keeps the session alive");
-        check(PlaybackTiming.shouldAutoScanAfterSyncLoss(30_000, 28_000, 0, true, false, true, false),
+        check(PlaybackTiming.shouldAutoScanAfterSyncLoss(50_000, 48_000, 0, true, false, true, false),
             "Sustained unmatched speaker playback still permits fallback");
 
         // v14 SyncTracker state machine, signed alignment error, mandatory verification, and Marana Mass regression.

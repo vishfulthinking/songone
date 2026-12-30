@@ -22,6 +22,8 @@ final class PlaybackTiming {
     static final long LOOKUP_MAX_BUDGET_NS = 40_000_000_000L;
     static final long FAST_LOOKUP_MAX_BUDGET_NS = 22_000_000_000L;
     static final long AUTO_SCAN_IDLE_BUDGET_NS = 15_000_000_000L;
+    // Recognized song changes switch immediately; this only limits the unrecognized-loss fallback.
+    static final long SYNC_LOSS_GIVE_UP_MS = 45_000L;
     static final int LOOKUP_MAX_RETRIES = 9;
     static final double SYNC_TOLERANCE_MS = 80.0;
     static final double DRIFT_TRIGGER_MS = 120.0;
@@ -678,6 +680,8 @@ final class PlaybackTiming {
         boolean fastMode, boolean shortTrack, boolean speakerOutput, boolean sameRecordingRecently
     ) {
         if (sameRecordingRecently) return false;
+        // Keep playing through passages the microphone cannot match instead of stopping mid-song.
+        if (msSinceRealMatch - Math.max(0L, msQuietSinceReal) < SYNC_LOSS_GIVE_UP_MS) return false;
         // With speaker output, unmatched sound can be our own playback. Give the matcher
         // and background identity check time to recover or confirm a different recording.
         return shouldAutoScanNextSong(

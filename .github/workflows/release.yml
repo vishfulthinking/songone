@@ -65,13 +65,13 @@ jobs:
           & $sdkmanager "platforms;android-35" "build-tools;35.0.1"
           if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed ($LASTEXITCODE)" }
       - name: Build Android APK
-        run: pwsh -NoProfile -File android/build.ps1
+        run: pwsh -NoProfile -File android/build.ps1 -StreamingPreview
       - name: Run Android JVM Tests
         run: pwsh -NoProfile -File scripts/run_android_tests.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: song-sync-android-apk
-          path: dist/android/song-sync-preview.apk
+          path: dist/android/song-sync-streaming-preview.apk
           if-no-files-found: error
 
   publish:
