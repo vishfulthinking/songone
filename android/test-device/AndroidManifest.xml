@@ -9,4 +9,6 @@
     <instrumentation
         android:name="org.songsync.mobile.FetchDeviceCheck"
         android:targetPackage="org.songsync.mobile.streaming" />
+    <instrumentation android:name="org.songsync.mobile.RehearsalCheck"
+        android:targetPackage="org.songsync.mobile.streaming" />
 </manifest>
