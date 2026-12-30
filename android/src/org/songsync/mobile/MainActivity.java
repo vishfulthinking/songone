@@ -5530,7 +5530,7 @@ public final class MainActivity extends Activity {
                 int bufferBytes = Math.max(minBuffer, (rate * 2) * Short.BYTES);
                 AudioRecord candidate = null;
                 try {
-                    candidate = new AudioRecord(
+                    candidate = new RoomMic(this,
                         source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes);
                     if (candidate.getState() != AudioRecord.STATE_INITIALIZED) {
                         closeMic(candidate);

@@ -57,6 +57,8 @@ public final class RehearsalCheck extends Instrumentation {
         });
         String last = "";
         long playingAt = 0L;
+        long nextGap = 0L;
+        Method position = null;
         while (System.nanoTime() - begin < 100_000_000_000L) {
             String now = String.valueOf(status.getText());
             long ms = (System.nanoTime() - begin) / 1_000_000L;
@@ -64,6 +66,13 @@ public final class RehearsalCheck extends Instrumentation {
             Object player = field("pcmPlayer").get(app);
             if (player != null && playingAt == 0L) { playingAt = System.nanoTime(); say("+" + ms + "ms PLAYING"); }
             if (player == null && playingAt != 0L) { say("+" + ms + "ms STOPPED"); playingAt = 0L; }
+            if (player != null && System.nanoTime() >= nextGap) {
+                if (position == null) { position = player.getClass().getDeclaredMethod("positionMs"); position.setAccessible(true); }
+                int at = (Integer) position.invoke(player);
+                long room = 40_000L + (System.nanoTime() - RoomMic.epochNs) / 1_000_000L;
+                say("+" + ms + "ms GAP headphones_at=" + at + " room_at=" + room + " ahead_ms=" + (at - room));
+                nextGap = System.nanoTime() + 2_000_000_000L;
+            }
             if (playingAt != 0L && System.nanoTime() - playingAt > 25_000_000_000L) break;
             if (field("session").get(app) == null && ms > 2000) { Thread.sleep(500); if (field("session").get(app) == null) break; }
             Thread.sleep(50);
