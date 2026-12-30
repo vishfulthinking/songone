@@ -35,12 +35,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {room: room, cores: 2, intro: 0, start: 40}
-          - {room: hard, cores: 2, intro: 0, start: 40}
-          - {room: room, cores: 2, intro: 0, start: 70}
-          - {room: hard, cores: 2, intro: 0, start: 100}
-          - {room: room, cores: 1, intro: 8, start: 70}
-          - {room: room, cores: 1, intro: 0, start: 100}
+          - {room: real, cores: 2, intro: 0, start: 40}
+          - {room: real, cores: 2, intro: 8, start: 70}
+          - {room: real, cores: 1, intro: 0, start: 100}
+          - {room: hard, cores: 2, intro: 0, start: 70}
+          - {room: room, cores: 1, intro: 8, start: 40}
+          - {room: real, cores: 2, intro: reverse, start: 40}
     env:
       ROOM: ${{ matrix.room }}
       CORES: ${{ matrix.cores }}
@@ -59,7 +59,8 @@ jobs:
           for try in 1 2 3; do yt-dlp -4 -q --extractor-args "youtube:player_client=visionos" -f bestaudio -o song.src "https://www.youtube.com/watch?v=dQw4w9WgXcQ" && break; sleep 5; done
           ffmpeg -loglevel error -i song.src -ac 2 -ar 48000 song.wav
           python3 android/test-device/mkroom.py
-          if [ "$INTRO" = 0 ]; then ffmpeg -loglevel error -i song.wav -c:a aac -b:a 128k -movflags +faststart song.m4a
+          if [ "$INTRO" = reverse ]; then ffmpeg -loglevel error -i song.wav -af areverse -c:a aac -b:a 128k -movflags +faststart song.m4a
+          elif [ "$INTRO" = 0 ]; then ffmpeg -loglevel error -i song.wav -c:a aac -b:a 128k -movflags +faststart song.m4a
           else ffmpeg -loglevel error -f lavfi -t "$INTRO" -i "anoisesrc=a=0.05:r=48000" -i song.wav -filter_complex "[0:a]aformat=channel_layouts=stereo:sample_fmts=s16[n];[1:a]aformat=channel_layouts=stereo:sample_fmts=s16[s];[n][s]concat=n=2:v=0:a=1" -c:a aac -b:a 128k -movflags +faststart song.m4a; fi
           ffprobe -v error -show_entries format=duration -of csv=p=0 song.m4a > song.seconds; ls -l room.raw song.m4a
       - uses: reactivecircus/android-emulator-runner@v2

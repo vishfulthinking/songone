@@ -1407,11 +1407,60 @@ final class Matcher {
         Hit first = candidate == null
             ? trackRange(firstSection, min, max, method + "_section", 0.26, 1.26)
             : trackNear(firstSection, candidate.start, tolerance, 0.23);
-        if (first == null) return null;
-        Hit second = trackNear(Arrays.copyOfRange(query, half, query.length),
+        Hit second = first == null ? null : trackNear(Arrays.copyOfRange(query, half, query.length),
             first.start + half, tolerance, 0.25);
-        if (second == null || Math.abs(second.start - first.start - half) > RATE / 20) return null;
+        if (second == null || Math.abs(second.start - first.start - half) > RATE / 20) {
+            Hit byOnsets = onsetsNear(query, expected, 5 * RATE);
+            return byOnsets != null && byOnsets.start >= earliest ? byOnsets : null;
+        }
         return new Hit(first.start, Math.min(first.score, second.score), method + "_sections");
+    }
+
+    private volatile EnvelopeMatcher onsets;
+
+    private EnvelopeMatcher onsets() {
+        EnvelopeMatcher ready = onsets;
+        if (ready != null) return ready;
+        synchronized (this) {
+            if (onsets == null) onsets = new EnvelopeMatcher(reference);
+            return onsets;
+        }
+    }
+
+    /** Position within expected +/- radius by note onsets, for rooms and uploads the waveform cannot match. */
+    Hit onsetsNear(float[] query, int expected, int radius) {
+        if (query == null || query.length < 3 * RATE) return null;
+        boolean brief = query.length < 6 * RATE;
+        return acceptOnsets(query, onsets().find(query, expected, radius), brief ? 0.14 : 0.12, 1.03);
+    }
+
+    /** Position anywhere by note onsets, looking around the expected sample first when there is one. */
+    Hit locateByOnsets(float[] query, int expected) {
+        if (query == null || query.length < 4 * RATE) return null;
+        if (expected >= 0) {
+            Hit near = onsetsNear(query, expected, 6 * RATE);
+            if (near != null) return near;
+        }
+        boolean brief = query.length < 6 * RATE;
+        return acceptOnsets(query, onsets().find(query, 0, -1), brief ? 0.17 : 0.14, 1.06);
+    }
+
+    private Hit acceptOnsets(float[] query, EnvelopeMatcher.Match match, double minScore, double minLead) {
+        if (match == null || match.score < minScore || match.lead < minLead) return null;
+        if (query.length >= 6 * RATE) {
+            // Both halves must sit at the same place, or a cut or an inserted section could pass.
+            int half = query.length / 2;
+            for (int part = 0; part < 2; part++) {
+                EnvelopeMatcher.Match check = onsets().find(
+                    Arrays.copyOfRange(query, part * half, (part + 1) * half), match.start + part * half, RATE / 2);
+                if (check == null || check.score < minScore * 0.6
+                    || Math.abs(check.start - part * half - match.start) > RATE / 10) return null;
+            }
+        }
+        Hit exact = trackNear(query, match.start, RATE / 25, 0.30);
+        double score = Math.min(0.60, 0.34 + 0.5 * match.score);
+        return exact == null ? new Hit(match.start, score, "onsets")
+            : new Hit(exact.start, Math.max(score, exact.score), "onsets");
     }
 
     /** Multi-section + tempo-mismatch verification of a candidate recording against captured mic audio. */
@@ -1441,6 +1490,10 @@ final class Matcher {
                             near.start, Math.min(first.score, second.score), 0.0, false);
                     }
                 }
+                Hit byOnsets = locateByOnsets(mic6k, hintSample);
+                if (byOnsets != null) {
+                    return new VersionVerdict(true, "VERIFIED", "onsets_aligned", byOnsets.start, byOnsets.score, 0.0, false);
+                }
                 Hit nearA = trackRange(partA, hintSample - 12 * RATE, hintSample + 40 * RATE, "ver_a", 0.20, 1.15);
                 Hit nearB = trackRange(partB, hintSample + half - 12 * RATE, hintSample + half + 40 * RATE, "ver_b", 0.20, 1.15);
                 int maxHintDiff = (140 * RATE) / 1000;
@@ -1461,6 +1514,10 @@ final class Matcher {
                     }
                 }
             } else {
+                Hit byOnsets = locateByOnsets(mic6k, -1);
+                if (byOnsets != null) {
+                    return new VersionVerdict(true, "VERIFIED", "onsets_aligned", byOnsets.start, byOnsets.score, 0.0, false);
+                }
                 candsA = locateCandidates(partA, 6, allowCoarseFallback);
                 candsB = locateCandidates(partB, 6, allowCoarseFallback);
             }

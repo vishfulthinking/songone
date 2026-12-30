@@ -2,13 +2,13 @@
 import os, subprocess
 import numpy as np
 R = 48000
-raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-ss', os.environ['START'], '-t', '130', '-i', 'song.wav', '-f', 's16le', '-ac', '1', '-ar', str(R), '-'], capture_output=True, check=True).stdout
+raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-ss', os.environ['START'], '-t', '130', '-i', 'song.wav', '-f', 's16le', '-ac', '1'] + (['-af', 'acompressor=threshold=0.05:ratio=6,equalizer=f=900:t=q:w=1:g=-8,asetrate=48144,aresample=48000'] if os.environ['ROOM'] == 'real' else []) + ['-ar', str(R), '-'], capture_output=True, check=True).stdout
 x = np.frombuffer(raw, dtype=np.int16).astype(np.float64)
-level, snr = {'clean': (0, 0), 'room': (900, 10), 'hard': (250, 3)}[os.environ['ROOM']]
+level, snr = {'clean': (0, 0), 'room': (900, 10), 'hard': (250, 3), 'real': (500, 5)}[os.environ['ROOM']]
 if level:
     g = np.random.default_rng(1)
     t = np.arange(R // 2) / R
-    ir = g.normal(size=len(t)) * np.exp(-t * 14) * .06
+    ir = g.normal(size=len(t)) * np.exp(-t * (9 if os.environ['ROOM'] == 'real' else 14)) * (.25 if os.environ['ROOM'] == 'real' else .06) / (2 ** .5 if os.environ['ROOM'] == 'real' else 1)
     ir[0] = 1
     n = 1 << int(np.ceil(np.log2(len(x) + len(ir))))
     f = np.fft.rfftfreq(n, 1 / R)
