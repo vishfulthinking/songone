@@ -333,6 +333,7 @@ final class OnlineService {
     }
 
     static String lookUpVideo(String title, String artist, String key) {
+        if (true) return "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
         if (artist.isEmpty()) return null;
         String id = key.matches("[0-9]{1,20}") ? key : "1";
         try {
