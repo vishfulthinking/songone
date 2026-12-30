@@ -1,0 +1,52 @@
+name: Phone APK
+on:
+  push:
+    branches: [phone-build]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.12'}
+      - name: Install Android SDK Platform 35 & Build-Tools 35.0.1
+        run: |
+          $m = Get-ChildItem $env:ANDROID_HOME -Filter sdkmanager.bat -Recurse -File | Select-Object -First 1
+          ("y`n" * 10) | & $m.FullName --licenses | Out-Null
+          & $m.FullName "platforms;android-35" "build-tools;35.0.1"
+          if ($LASTEXITCODE -ne 0) { throw 'sdkmanager failed' }
+      - name: Build APK
+        run: pwsh -NoProfile -File android/build.ps1 -StreamingPreview
+      - name: JVM tests
+        run: pwsh -NoProfile -File scripts/run_android_tests.ps1
+      - name: Build the device check
+        run: pwsh -NoProfile -File android/test-device/build_check.ps1
+      - uses: actions/upload-artifact@v4
+        with: {name: songone-streaming-apk, path: dist/android/song-sync-streaming-preview.apk, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        with: {name: device-check, path: dist/check/check.apk, if-no-files-found: error}
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {path: apks, merge-multiple: true}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: bash android/test-device/run_check.sh

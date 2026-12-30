@@ -7093,6 +7093,10 @@ public final class MainActivity extends Activity {
             String msg = current.getMessage();
             if (msg != null) {
                 String lower = msg.toLowerCase(Locale.ROOT);
+                if (lower.contains("no matching video supplied playable audio")) {
+                    return msg.replace("No matching video supplied playable audio", "Couldn’t get this song from YouTube")
+                        .replace(" Try a link or file.", " Try again.");
+                }
                 if (lower.contains("unable to resolve host")
                     || lower.contains("timed out")
                     || lower.contains("timeout")

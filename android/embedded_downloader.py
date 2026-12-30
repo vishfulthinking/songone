@@ -234,7 +234,9 @@ def options(
     else:
         yt_args = {
             "skip": ["translated_subs"],
-            "player_client": ["visionos", "tv_samsung", "android_vr"],
+            # visionos needs no player JavaScript. Solving it in QuickJS for tv_samsung can use up
+            # the whole fetch budget on a phone, so leave that client to the fallback.
+            "player_client": ["visionos"],
         }
     base_fmt = (
         SHORT_PLAYABLE
