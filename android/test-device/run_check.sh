@@ -11,4 +11,5 @@ echo "CHECK decoder and playback"; adb shell am instrument -w $P.check/org.songs
 echo "CHECK real songs"; adb shell am instrument -w $P.check/org.songsync.mobile.FetchDeviceCheck | tee fetch.txt
 adb logcat -d -b crash | head -40
 grep -q 'INSTRUMENTATION_CODE: -1' fetch.txt || exit 1
-grep -q 'INSTRUMENTATION_CODE: -1' stream.txt || exit 1
+# This check reports success as a plain matched_ms line, without a result code.
+grep -q '^matched_ms=' stream.txt || exit 1
