@@ -17,13 +17,13 @@ PINS = {
         f"{MAVEN}/yt-dlp-android-2.0.2.aar",
         "d2e71858f4c144f021534e658b94d0c3616818b662c848903f1f2fe9dec4a7d0",
     ),
-    "quickjs-ng_0.18.0_aarch64.deb": (
-        f"{TERMUX}/quickjs-ng_0.18.0_aarch64.deb",
-        "702934a6aba690583b298e7064cb070cc9e454cc57c4b72e8015273583c587b9",
+    "quickjs-ng_0.19.0_aarch64.deb": (
+        f"{TERMUX}/quickjs-ng_0.19.0_aarch64.deb",
+        "5d49c30b8c76c04ff0c7a8f3918d326a9d8a5b5c1c5788c319ab892b4c32d2ee",
     ),
-    "quickjs-ng_0.18.0_x86_64.deb": (
-        f"{TERMUX}/quickjs-ng_0.18.0_x86_64.deb",
-        "a0c564bd7173c8d6a4b17120afe478e21e1a7afbfc58261337f89cd991a7c259",
+    "quickjs-ng_0.19.0_x86_64.deb": (
+        f"{TERMUX}/quickjs-ng_0.19.0_x86_64.deb",
+        "bb864450b530929d4ed4205edf0bdbe2bac39d25cda539fd58c30630eab11929",
     ),
     "yt_dlp-2026.11.23-py3-none-any.whl": (
         "https://files.pythonhosted.org/packages/30/1e/"
@@ -114,7 +114,7 @@ def assemble(cache: Path, stage: Path) -> None:
         write(stage / "chaquopy.jar", archive.read("libs/chaquopy_java-17.0.0.jar"))
 
     for platform, abi in (("aarch64", "arm64-v8a"), ("x86_64", "x86_64")):
-        files = quickjs_files(cache / f"quickjs-ng_0.18.0_{platform}.deb")
+        files = quickjs_files(cache / f"quickjs-ng_0.19.0_{platform}.deb")
         write(assets / "notices" / "QuickJS.txt", files.pop("QuickJS.txt"))
         for name, data in files.items():
             write(stage / "payload" / "lib" / abi / name, data)
