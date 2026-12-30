@@ -4,56 +4,38 @@ on:
     branches: [rehearsal]
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v6
-        with: {persist-credentials: false}
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21'}
-      - uses: actions/setup-python@v6
-        with: {python-version: '3.12'}
-      - run: |
-          $m = Get-ChildItem $env:ANDROID_HOME -Filter sdkmanager.bat -Recurse -File | Select-Object -First 1
-          ("y`n" * 10) | & $m.FullName --licenses | Out-Null
-          & $m.FullName "platforms;android-35" "build-tools;35.0.1"
-          pwsh -NoProfile -File android/build.ps1 -StreamingPreview
-          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-          pwsh -NoProfile -File android/test-device/build_check.ps1
-          if ($LASTEXITCODE -ne 0) { throw 'check failed' }
-          New-Item -ItemType Directory out | Out-Null
-          Copy-Item dist/check/check.apk out/
-          Move-Item dist/android/song-sync-streaming-preview.apk out/debug.apk
-          (Get-Content android/AndroidManifest.xml -Raw).Replace('android:debuggable="true"', 'android:debuggable="false"') | Set-Content android/AndroidManifest.xml
-          pwsh -NoProfile -File android/build.ps1 -StreamingPreview
-          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-          Move-Item dist/android/song-sync-streaming-preview.apk out/release.apk
-      - uses: actions/upload-artifact@v4
-        with: {name: apks, path: out, if-no-files-found: error}
   emulator:
-    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 14
     strategy:
       fail-fast: false
-      matrix: {variant: [debug, release]}
+      matrix:
+        include:
+          - {variant: release, audio: pa}
+          - {variant: release, audio: alsa}
+          - {variant: debug, audio: pa}
     env:
-      QEMU_AUDIO_DRV: pa
+      QEMU_AUDIO_DRV: ${{ matrix.audio }}
       VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
       - uses: actions/download-artifact@v4
-        with: {name: apks, path: apks}
+        with: {name: apks, path: apks, run-id: 52747411835, github-token: "${{ github.token }}"}
       - name: Prepare the room
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils libpulse0 ffmpeg > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils libpulse0 libasound2-plugins ffmpeg > /dev/null
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=room; pactl load-module module-null-sink sink_name=phones
           pactl set-default-sink phones; pactl set-default-source room.monitor
+          pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1
+          printf 'pcm.!default { type pulse }\nctl.!default { type pulse }\n' > ~/.asoundrc
+          echo PULSE_SERVER=tcp:127.0.0.1 >> "$GITHUB_ENV"
+          PULSE_SERVER=tcp:127.0.0.1 pactl info | grep -E 'Server String|Default'
           pip install -q yt-dlp numpy
           yt-dlp -q --extractor-args "youtube:player_client=visionos" -f bestaudio -o song.src https://www.youtube.com/watch?v=dQw4w9WgXcQ
           ffmpeg -loglevel error -i song.src -ac 2 -ar 44100 song.wav && ls -l song.wav

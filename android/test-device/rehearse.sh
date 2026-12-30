@@ -4,13 +4,13 @@ P=org.songsync.mobile.streaming
 adb install -r apks/$VARIANT.apk && adb install -r apks/check.apk || exit 1
 adb shell pm grant $P android.permission.RECORD_AUDIO; adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 adb emu avd hostmicon; adb logcat -c
-echo "VARIANT $VARIANT"
-adb shell am instrument -w -e bench true $P.check/org.songsync.mobile.RehearsalCheck
+echo "VARIANT $VARIANT audio=$QEMU_AUDIO_DRV"
 ffmpeg -loglevel error -ss 40 -i song.wav -f s16le -ac 2 -ar 44100 - | pacat --device=room --format=s16le --channels=2 --rate=44100 &
 ffmpeg -loglevel error -y -f pulse -i room.monitor -f pulse -i phones.monitor -filter_complex "[0:a]aresample=16000,pan=mono|c0=c0[a];[1:a]aresample=16000,pan=mono|c0=c0[b];[a][b]amerge=inputs=2" -t 150 rec.wav &
 REC=$!
 sleep 2
 adb shell am instrument -w $P.check/org.songsync.mobile.RehearsalCheck
+pactl list short source-outputs | sed 's/^/R source-output /'; pactl list short sink-inputs | sed 's/^/R sink-input /'
 kill -INT $REC; sleep 1
 adb logcat -d -s REHEARSAL:I | sed 's/^.*REHEARSAL: /R /'
 adb logcat -d -b crash | head -20
