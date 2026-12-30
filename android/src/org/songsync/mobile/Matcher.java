@@ -1407,12 +1407,10 @@ final class Matcher {
         Hit first = candidate == null
             ? trackRange(firstSection, min, max, method + "_section", 0.26, 1.26)
             : trackNear(firstSection, candidate.start, tolerance, 0.23);
-        Hit second = first == null ? null : trackNear(Arrays.copyOfRange(query, half, query.length),
+        if (first == null) return null;
+        Hit second = trackNear(Arrays.copyOfRange(query, half, query.length),
             first.start + half, tolerance, 0.25);
-        if (second == null || Math.abs(second.start - first.start - half) > RATE / 20) {
-            Hit byOnsets = onsetsNear(query, expected, 5 * RATE);
-            return byOnsets != null && byOnsets.start >= earliest ? byOnsets : null;
-        }
+        if (second == null || Math.abs(second.start - first.start - half) > RATE / 20) return null;
         return new Hit(first.start, Math.min(first.score, second.score), method + "_sections");
     }
 
@@ -1427,22 +1425,27 @@ final class Matcher {
         }
     }
 
-    /** Position within expected +/- radius by note onsets, for rooms and uploads the waveform cannot match. */
+    /**
+     * Position within expected +/- radius by note onsets, for rooms and uploads the waveform cannot match.
+     * Only for a range known to hold the true position: a repeated bar passes when it does not.
+     */
     Hit onsetsNear(float[] query, int expected, int radius) {
         if (query == null || query.length < 3 * RATE) return null;
         boolean brief = query.length < 6 * RATE;
         return acceptOnsets(query, onsets().find(query, expected, radius), brief ? 0.14 : 0.12, 1.03);
     }
 
-    /** Position anywhere by note onsets, looking around the expected sample first when there is one. */
-    Hit locateByOnsets(float[] query, int expected) {
+    /** Position by note onsets, keeping one within expected +/- radius only if nowhere else in the recording fits better. */
+    Hit locateByOnsets(float[] query, int expected, int radius) {
         if (query == null || query.length < 4 * RATE) return null;
+        EnvelopeMatcher.Match best = onsets().find(query, 0, -1);
+        if (best == null) return null;
         if (expected >= 0) {
-            Hit near = onsetsNear(query, expected, 6 * RATE);
-            if (near != null) return near;
+            Hit near = onsetsNear(query, expected, radius);
+            EnvelopeMatcher.Match there = near == null ? null : onsets().find(query, near.start, RATE / 10);
+            if (there != null && there.score >= 0.9 * best.score) return near;
         }
-        boolean brief = query.length < 6 * RATE;
-        return acceptOnsets(query, onsets().find(query, 0, -1), brief ? 0.17 : 0.14, 1.06);
+        return acceptOnsets(query, best, query.length < 6 * RATE ? 0.17 : 0.14, 1.10);
     }
 
     private Hit acceptOnsets(float[] query, EnvelopeMatcher.Match match, double minScore, double minLead) {
@@ -1490,7 +1493,7 @@ final class Matcher {
                             near.start, Math.min(first.score, second.score), 0.0, false);
                     }
                 }
-                Hit byOnsets = locateByOnsets(mic6k, hintSample);
+                Hit byOnsets = locateByOnsets(mic6k, hintSample, 6 * RATE);
                 if (byOnsets != null) {
                     return new VersionVerdict(true, "VERIFIED", "onsets_aligned", byOnsets.start, byOnsets.score, 0.0, false);
                 }
@@ -1514,7 +1517,7 @@ final class Matcher {
                     }
                 }
             } else {
-                Hit byOnsets = locateByOnsets(mic6k, -1);
+                Hit byOnsets = locateByOnsets(mic6k, -1, 0);
                 if (byOnsets != null) {
                     return new VersionVerdict(true, "VERIFIED", "onsets_aligned", byOnsets.start, byOnsets.score, 0.0, false);
                 }
