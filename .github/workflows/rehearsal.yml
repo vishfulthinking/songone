@@ -55,7 +55,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null) & pip install -q yt-dlp numpy & wait
-          yt-dlp -q --extractor-args "youtube:player_client=visionos" -f bestaudio -o song.src "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+          for try in 1 2 3; do yt-dlp -4 -q --extractor-args "youtube:player_client=visionos" -f bestaudio -o song.src "https://www.youtube.com/watch?v=dQw4w9WgXcQ" && break; sleep 5; done
           ffmpeg -loglevel error -i song.src -ac 2 -ar 48000 song.wav
           python3 android/test-device/mkroom.py
           if [ "$INTRO" = 0 ]; then ffmpeg -loglevel error -i song.wav -c:a aac -b:a 128k -movflags +faststart song.m4a

@@ -15,6 +15,7 @@ public final class LyricsServiceTest {
         testDurationVerificationAndStatusLabels();
         testWordHighlightingAndForeignSubtitleDetection();
         testAlbumBonusAndScriptMismatchReporting();
+        testUnusualLengthLosesToTheLengthMostEntriesAgreeOn();
         System.out.println("LyricsServiceTest: ok");
     }
 
@@ -365,6 +366,27 @@ public final class LyricsServiceTest {
         assertEqual("Wait what the f***",
                 LyricsService.censorProfanity("Wait what the fuck"),
                 "censorProfanity must preserve exact length for word highlight spans");
+    }
+
+    private static void testUnusualLengthLosesToTheLengthMostEntriesAgreeOn() {
+        // Lengths and albums as LRCLIB lists them; the longer entries sit on the album Shazam names.
+        int[] onAlbum = {326, 325, 325, 287, 237};
+        int[] elsewhere = {239, 237, 238, 238, 239, 234, 238, 234, 215, 210};
+        List<LyricsService.Candidate> found = new java.util.ArrayList<>();
+        for (int length : onAlbum) found.add(lengthEntry("Could You Be Loved", "Bob Marley & The Wailers", length, "Uprising"));
+        for (int length : elsewhere) found.add(lengthEntry("Could You Be Loved", "Bob Marley", length, "Greatest Hits"));
+        assertEqual(237, LyricsService.rankCandidates(found, "Could You Be Loved", "Bob Marley & The Wailers",
+                "Uprising", 0, "").get(0).durationSec, "an extended mix must not set the expected length");
+        assertEqual(326, LyricsService.rankCandidates(found, "Could You Be Loved", "Bob Marley & The Wailers",
+                "Uprising", 326, "").get(0).durationSec, "a known length still decides");
+        assertEqual(326, LyricsService.rankCandidates(found.subList(0, 1), "Could You Be Loved",
+                "Bob Marley & The Wailers", "Uprising", 0, "").get(0).durationSec, "a lone entry is still used");
+    }
+
+    private static LyricsService.Candidate lengthEntry(String title, String artist, int length, String album) {
+        int last = length - 20;
+        String synced = String.format("[00:20.00]First line\n[%02d:%02d.00]Last line", last / 60, last % 60);
+        return new LyricsService.Candidate(title, artist, length, false, "First line", synced, album);
     }
 
     private static void assertTrue(boolean cond, String message) {
