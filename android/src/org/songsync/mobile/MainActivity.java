@@ -3860,7 +3860,7 @@ public final class MainActivity extends Activity {
                             int activeExpectedDur = liveLrc != null && liveLrc.durationSec > 0
                                 ? liveLrc.durationSec : expectedDurationSec;
                             if (activeExpectedDur >= 120
-                                && candDecoded.durationMs() < activeExpectedDur * 580L
+                                && candDecoded.durationMs() < Math.min(activeExpectedDur * 580L, 120_000L)
                                 && verifierRejections[0] < 3) {
                                 verifierRejections[0]++;
                                 String rej = link + " -> duration_too_short:" + (candDecoded.durationMs() / 1000)
@@ -3919,6 +3919,23 @@ public final class MainActivity extends Activity {
                                 if (hit != null) {
                                     verdict = new Matcher.VersionVerdict(true, "VERIFIED", hit.method,
                                         hit.start, hit.score, 0.0, false);
+                                }
+                            }
+                            if (!verdict.compatible && lookupMic != null && lookupMic.active && session == active) {
+                                // The recognition clip can be only 4 s long; a longer one often settles it.
+                                Snapshot longer = lookupMic.window.snapshotInitial(
+                                    6 * Matcher.RATE, QUERY_SAMPLES, TRACKING_SAMPLES);
+                                if (longer != null && clipStartNs(longer) > capturedFromNs) {
+                                    double longerHint = hasPositionHint
+                                        ? verOffsetHint + (clipStartNs(longer) - verClipStartNs) / 1_000_000_000.0
+                                        : Double.NaN;
+                                    Matcher.VersionVerdict second = candMatcher.verifyCandidateAudio(longer.query,
+                                        longerHint >= 0.0 ? longerHint : Double.NaN, versionKind);
+                                    if (second.compatible) {
+                                        verdict = second;
+                                        captured = longer.query;
+                                        rawAlignedHint = longerHint;
+                                    }
                                 }
                             }
                             double micDbfs = AudioInput.captureDbfs(captured);

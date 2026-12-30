@@ -16,7 +16,7 @@ for line in open('sync.jsonl', encoding='utf-8', errors='replace'):
     try: e = json.loads(line)
     except ValueError: continue
     if e.get('event') == 'dev_check' and (e.get('session_age_ms') or 0) % 3000 > 330: continue
-    keep = {k: e[k] for k in ('lrc_duration_sec', 'reason', 'details', 'duration_ms', 'error_ms', 'alignment_confidence', 'score') if e.get(k) not in (None, '', 0)}
+    keep = {k: e[k] for k in ('query_title', 'lrc_title', 'lrc_duration_sec', 'reason', 'details', 'duration_ms', 'error_ms', 'alignment_confidence', 'score') if e.get(k) not in (None, '', 0)}
     print('R J', e.get('session_age_ms'), e.get('event'), e.get('transition') or e.get('event_type'), json.dumps(keep, ensure_ascii=False)[:420])
 PY
 adb logcat -d -b crash | head -20 | sed 's/^/R CRASH /'
