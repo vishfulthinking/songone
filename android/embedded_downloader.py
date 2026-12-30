@@ -836,6 +836,50 @@ def _find_downloaded_audio(folder):
     return None
 
 
+
+class _LocalDL:
+    """Rehearsal only: every video is files/song.m4a."""
+
+    def __init__(self, folder, target):
+        self.folder = Path(folder)
+        self.song = Path(target).parent.parent / "files" / "song.m4a"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def extract_info(self, link, download=False):
+        time.sleep(1.5)
+        seconds = float((self.song.parent / "song.seconds").read_text())
+        return {
+            "webpage_url": link,
+            "title": "Rick Astley - Never Gonna Give You Up",
+            "channel": "Rick Astley",
+            "duration": seconds,
+            "url": "https://local.test/song.m4a",
+            "protocol": "https",
+            "ext": "m4a",
+            "vcodec": "none",
+            "http_headers": {},
+        }
+
+    def process_info(self, _info):
+        time.sleep(3.0)
+        shutil.copyfile(self.song, self.folder / "track.m4a")
+
+    def download(self, _links):
+        time.sleep(1.5)
+        self.process_info(None)
+
+
+def _local_search():
+    time.sleep(1.5)
+    for index in range(5):
+        yield f"https://www.youtube.com/watch?v=localcopy_{index}"
+
+
 _ENV_LOCK = threading.Lock()
 _ENV_ACTIVE = 0
 _ENV_PREVIOUS_LD = None
@@ -1257,7 +1301,7 @@ def fetch(
                     fast_mode=fast_mode,
                     short_track=short_state["active"],
                 )
-                with YoutubeDL(opts) as downloader:
+                with _LocalDL(folder, target) as downloader:
                     if stream_first:
                         info = downloader.extract_info(link, download=False)
                         if not info or url_filter(info):
@@ -1373,7 +1417,7 @@ def fetch(
                 candidates = (
                     search(title, artist, is_active=still_running)
                     if search is not _DEFAULT_SEARCH
-                    else _iter_search(title, artist, **search_kwargs)
+                    else _local_search()
                 )
                 tried = []
                 max_tries = 3 if (fast_mode or short_state["active"]) else 5

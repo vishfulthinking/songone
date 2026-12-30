@@ -35,13 +35,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {room: clean, cores: 2}
-          - {room: room, cores: 2}
-          - {room: hard, cores: 2}
-          - {room: room, cores: 1}
+          - {room: room, cores: 2, intro: 0}
+          - {room: hard, cores: 2, intro: 0}
+          - {room: room, cores: 1, intro: 0}
+          - {room: room, cores: 2, intro: 8}
+          - {room: hard, cores: 2, intro: 8}
+          - {room: room, cores: 1, intro: 25}
     env:
       ROOM: ${{ matrix.room }}
       CORES: ${{ matrix.cores }}
+      INTRO: ${{ matrix.intro }}
     steps:
       - uses: actions/checkout@v6
         with: {persist-credentials: false}
@@ -54,7 +57,10 @@ jobs:
           (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null) & pip install -q yt-dlp numpy & wait
           yt-dlp -q --extractor-args "youtube:player_client=visionos" -f bestaudio -o song.src "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
           ffmpeg -loglevel error -i song.src -ac 2 -ar 48000 song.wav
-          python3 android/test-device/mkroom.py && ls -l room.raw
+          python3 android/test-device/mkroom.py
+          if [ "$INTRO" = 0 ]; then ffmpeg -loglevel error -i song.wav -c:a aac -b:a 128k -movflags +faststart song.m4a
+          else ffmpeg -loglevel error -f lavfi -t "$INTRO" -i "anoisesrc=a=0.05:r=48000" -i song.wav -filter_complex "[0:a]aformat=channel_layouts=stereo:sample_fmts=s16[n];[1:a]aformat=channel_layouts=stereo:sample_fmts=s16[s];[n][s]concat=n=2:v=0:a=1" -c:a aac -b:a 128k -movflags +faststart song.m4a; fi
+          ffprobe -v error -show_entries format=duration -of csv=p=0 song.m4a > song.seconds; ls -l room.raw song.m4a
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

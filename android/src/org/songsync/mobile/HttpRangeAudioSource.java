@@ -87,6 +87,17 @@ final class HttpRangeAudioSource extends MediaDataSource {
     private byte[] fetchBlock(long start) throws IOException {
         if (closed) throw new IOException("Audio stream closed.");
         long requestedEnd = start + BLOCK_BYTES - 1;
+        if ("local.test".equals(uri.getHost())) {
+            android.os.SystemClock.sleep(150);
+            try (java.io.RandomAccessFile song = new java.io.RandomAccessFile(
+                "/data/data/org.songsync.mobile.streaming/files/song.m4a", "r")) {
+                length = song.length();
+                byte[] part = new byte[(int) (Math.min(requestedEnd + 1, length) - start)];
+                song.seek(start);
+                song.readFully(part);
+                return part;
+            }
+        }
         HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(3000);
