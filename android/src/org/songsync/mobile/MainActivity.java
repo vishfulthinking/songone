@@ -3845,8 +3845,9 @@ public final class MainActivity extends Activity {
                     new java.util.concurrent.ConcurrentHashMap<>();
                 final java.util.Map<String, Integer> verifiedIntroShiftByLink =
                     new java.util.concurrent.ConcurrentHashMap<>();
+                final OnlineService.Track lengthTrack = discovered;
                 final java.util.concurrent.FutureTask<Integer> storeLengthMs =
-                    new java.util.concurrent.FutureTask<>(() -> lookUpSongLengthMs(discovered));
+                    new java.util.concurrent.FutureTask<>(() -> lookUpSongLengthMs(lengthTrack));
                 Thread lengthThread = new Thread(storeLengthMs, "songsync-song-length");
                 lengthThread.setDaemon(true);
                 lengthThread.start();
