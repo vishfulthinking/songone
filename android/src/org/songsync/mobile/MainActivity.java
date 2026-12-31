@@ -3845,6 +3845,11 @@ public final class MainActivity extends Activity {
                     new java.util.concurrent.ConcurrentHashMap<>();
                 final java.util.Map<String, Integer> verifiedIntroShiftByLink =
                     new java.util.concurrent.ConcurrentHashMap<>();
+                final java.util.concurrent.FutureTask<Integer> storeLengthMs =
+                    new java.util.concurrent.FutureTask<>(() -> lookUpSongLengthMs(discovered));
+                Thread lengthThread = new Thread(storeLengthMs, "songsync-song-length");
+                lengthThread.setDaemon(true);
+                lengthThread.start();
                 downloadRecording(active, discovered.displayName(), ".audio", (file, quickRecovery) -> {
                     LyricsService.Lyrics preLyrics = rawFetchedLyrics;
                     final int expectedDurationSec = preLyrics != null && preLyrics.durationSec > 0
@@ -4019,7 +4024,7 @@ public final class MainActivity extends Activity {
                     final boolean[] acceptingStream = {true};
                     EmbeddedDownloader.StreamVerifier streamVerifier = !streamFirst ? null : (link, source) -> {
                         PreparedStream candidate = prepareStream(active, lookupMic, source, link,
-                            verOffsetHint, verClipStartNs, resolvedExpectedDur);
+                            verOffsetHint, verClipStartNs, storeLengthMs);
                         if (candidate == null) return false;
                         synchronized (streamResult) {
                             if (!acceptingStream[0]) {
@@ -4184,9 +4189,47 @@ public final class MainActivity extends Activity {
         return snapshot.endNs - Math.round(snapshot.query.length * 1_000_000_000.0 / Matcher.RATE);
     }
 
+    /** Length the music store gives for this song, or 0 when it does not list it. */
+    private static Integer lookUpSongLengthMs(OnlineService.Track track) {
+        try {
+            String title = normalizeCoreTitle(track.title);
+            String artist = normalizeCoreArtist(track.artist);
+            for (OnlineService.SearchResult result : OnlineService.searchTracks(track.title + " " + track.artist)) {
+                String foundArtist = normalizeCoreArtist(result.track.artist);
+                if (result.durationMs > 0 && !title.isEmpty() && title.equals(normalizeCoreTitle(result.track.title))
+                    && (foundArtist.contains(artist) || artist.contains(foundArtist))) return result.durationMs;
+            }
+        } catch (IOException | RuntimeException ignored) {
+        }
+        return 0;
+    }
+
+    /** Whether a copy is as long as the song itself, so nothing was added before the music starts. */
+    private boolean isSongLength(int copyMs, java.util.concurrent.Future<Integer> storeLengthMs, long deadlineNs) {
+        while (true) {
+            LyricsService.Lyrics lyrics = rawFetchedLyrics;
+            if (lyrics != null && lyrics.durationSec > 0
+                && Math.abs(copyMs - lyrics.durationSec * 1000L) <= 4_000L) return true;
+            try {
+                if (storeLengthMs.isDone()) {
+                    int storeMs = storeLengthMs.get();
+                    if (storeMs > 0 && Math.abs(copyMs - storeMs) <= 4_000L) return true;
+                    if (storeMs > 0 || !"loading".equals(lyricsStatusText)) return false;
+                }
+                if (System.nanoTime() >= deadlineNs) return false;
+                Thread.sleep(40L);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (java.util.concurrent.ExecutionException failed) {
+                return false;
+            }
+        }
+    }
+
     private PreparedStream prepareStream(
         Session lookup, PreCapture mic, HttpRangeAudioSource source, String video, double offsetSec, long hintStartNs,
-        int expectedDurationSec
+        java.util.concurrent.Future<Integer> storeLengthMs
     ) {
         long now = System.nanoTime();
         if (mic == null || !mic.active || session != lookup) {
@@ -4229,16 +4272,15 @@ public final class MainActivity extends Activity {
             }
             Matcher matcher = new Matcher(audio.matching);
             Matcher.Hit hit = AudioInput.findStreamingLock(audio, matcher, query, hintedMs / 1000.0);
-            if (hit == null && expectedDurationSec > 0
-                && Math.abs(audio.durationMs() - expectedDurationSec * 1000L) <= 4_000L) {
+            if (hit == null && isSongLength(audio.durationMs(), storeLengthMs, System.nanoTime() + 1_500_000_000L)) {
                 // Same length as the song, so there is no added intro and the recognized position holds in this copy.
                 Matcher.Hit byOnsets = matcher.onsetsNear(query, (int) Math.round(hintedMs * Matcher.RATE / 1000.0), 5 * Matcher.RATE);
                 if (byOnsets != null && byOnsets.start >= audio.firstFrame * (double) Matcher.RATE / audio.sampleRate) hit = byOnsets;
             }
             if (hit == null) {
                 throw new IOException(String.format(Locale.ROOT,
-                    "No alignment in the initial buffer (hint_ms=%.0f buffer_end_ms=%d mic_dbfs=%.1f).",
-                    hintedMs, audio.bufferedEndMs(), AudioInput.captureDbfs(query)));
+                    "No alignment in the initial buffer (hint_ms=%.0f buffer_end_ms=%d copy_ms=%d mic_dbfs=%.1f).",
+                    hintedMs, audio.bufferedEndMs(), audio.durationMs(), AudioInput.captureDbfs(query)));
             }
             Observation observation = new Observation(hit.start, queryStartNs, snap.endNs,
                 hit.score, snap.timestamped, hit.method);
